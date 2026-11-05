@@ -6,7 +6,8 @@ the CrowdSky webspace; the third is a GitHub release asset.
 | What | Size | Where | Built by |
 |---|---|---|---|
 | Example data | 18 MB | GitHub release `example-data-v1` | `tools/build_example_data.py` |
-| Gaia catalogue | 6.35 GB, all sky | `crowdsky.univie.ac.at/seestar_assets/gaia-seestar-dr3-v2/` | `build_gaia_allsky.py` + `build_gaia_s50.py` |
+| Gaia catalogue | 6.35 GB (`v2`), all sky | `crowdsky.univie.ac.at/seestar_assets/gaia-seestar-dr3-v2/` | `build_gaia_allsky.py` + `build_gaia_s50.py` |
+| Gaia catalogue `v3` | see below, all sky | `crowdsky.univie.ac.at/seestar_assets/gaia-seestar-dr3-v3/` (not yet uploaded) | `build_gaia_v3.py` from the photometric-system paper's tree |
 | ASTAP mirror | 106 MB | `crowdsky.univie.ac.at/seestar_assets/astap/` | `tools/build_astap_mirror.py` |
 
 The CrowdSky webspace is mounted over the VPN at `Z:\crowdskyo92\html\seestar_assets`,
@@ -173,6 +174,37 @@ to B-R, which this build does have.
 Bump `gaiadb.DATA_VERSION` when the schema or the row selection changes; bump
 `DATA_RELEASE` for a new Gaia release. The directory name carries both, so two versions can
 sit side by side on the server during a migration.
+
+### All twelve Seestar bands for every row (`v3`)
+
+`v3` keeps `v2`'s rows and its populated Gaia columns, drops nothing, and adds twelve
+columns for the S30 Pro and S50 Pro (`r/g/b_s30pro_mag`, `r/g/b_s50pro_mag`, each with
+`_err`), six for the LP-filter green plane of each model (`g_lp_{s50,s30pro,s50pro}_mag`,
+each with `_err`), plus `method` and `xp_flag` -- and fills the S50 columns for every row
+instead of the G < 15 quarter. The values come from the paper *The Seestar photometric system*
+(`Repos/seestar-photometric-system` and `seestar-papers/papers/06_*`): Gaia DR3 continuous
+XP spectra calibrated with GaiaXPy on a 1 nm grid and integrated through that paper's
+passbands, for all 148 667 792 sources. That build ran once on Zeus (3386 bulk files,
+3.61 TB, 11 h on a 1 GbE link, 2026-10-25/26; the 121 GB coefficient subset is kept there for
+a re-synthesis). The Pro and LP-G columns were re-synthesised from that subset on
+2026-11-05 (the paper's decision 0004: one IR-cut edge per Bayer plane for the Pro models),
+with the S50 columns kept bit-identical; the tree is `D:/tmp/seestar_catalogue_v3/catalogue_v3`
+(README alongside). It is **not** something this repo rebuilds: `tools/build_gaia_v3.py` takes
+the paper's Hive tree (several `part-*.parquet` per HEALPix-5 cell, no manifest) and folds
+it into one `part.parquet` per cell through `gaiadb.write_part`, so the on-disk schema and
+manifest are exactly what `gaiadb.cone` and `gaiadb.download` expect:
+
+```bash
+uv run python tools/build_gaia_v3.py --src D:/tmp/seestar_catalogue_v3/catalogue_v3 --v2 D:/tmp/gaia_s50 --check --parts 0-199
+uv run python tools/build_gaia_v3.py --src D:/tmp/seestar_catalogue_v3/catalogue_v3 --out D:/tmp/gaia-seestar-dr3-v3 --workers 2
+uv run python tools/build_gaia_v3.py --out D:/tmp/gaia-seestar-dr3-v3 --finalise
+```
+
+`--check` compares row counts and `v_jkc_mag` per cell against the `v2` tree; the build is
+resumable (cells with an output part are skipped); `--finalise` writes the manifest.
+`v2` parts remain readable by the `v3` code -- the reader pads absent columns with nulls --
+so **`v2` can stay on the server** and a client that has fetched it keeps working; it just
+sees the Pro columns masked until it fetches `v3`.
 
 ### Synthetic S50 magnitudes (`v2`)
 

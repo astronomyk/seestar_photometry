@@ -68,6 +68,19 @@ def synthetic_catalogue(n=600, center=FIELD, radius_deg=2.0, seed=11):
     table["pmra"] = np.zeros(n, dtype="float32")
     table["pmdec"] = np.zeros(n, dtype="float32")
 
+    # The nine Seestar bands, populated for every row as a v3 build has them, with
+    # distinct offsets per column so a mix-up between models or bands is detectable.
+    for i, bands in enumerate(gaiadb.SEESTAR_BANDS.values()):
+        for j, name in enumerate(bands):
+            table[name] = (np.linspace(9.0, 17.4, n) + 0.01 * (3 * i + j)).astype("float32")
+            table[name + "_err"] = np.full(n, 0.001 * (3 * i + j + 1), dtype="float32")
+    # The three LP-G bands (one per model), offset from every broadband column.
+    for i, name in enumerate(gaiadb.SEESTAR_LP_BANDS.values()):
+        table[name] = (np.linspace(9.0, 17.4, n) + 1.7 + 0.01 * i).astype("float32")
+        table[name + "_err"] = np.full(n, 0.005 + 0.001 * i, dtype="float32")
+    table["method"] = np.ones(n, dtype="uint8")
+    table["xp_flag"] = (np.arange(n) % 5 == 0).astype("uint8")
+
     # A third of the rows have no astrophysical parameters, which is realistic and is
     # what the mask has to carry.
     absent = np.zeros(n, dtype=bool)
@@ -256,6 +269,59 @@ def test_a_column_the_dataset_lacks_comes_back_masked(tmp_path, catalogue):
     assert np.ma.getmaskarray(got["ruwe"]).all()
     assert np.ma.getmaskarray(got["phot_variable_flag"]).all()
     assert not np.ma.getmaskarray(got["v_jkc_mag"]).all()
+
+
+def test_seestar_bands_and_flags_round_trip_exactly(dataset, catalogue):
+    """All nine broadband and three LP-G bands, their errors and the two uint8 flags."""
+    got = gaiadb.cone(FIELD, 3.0, directory=dataset)
+    got.sort("source_id")
+    reference = catalogue.copy()
+    reference.sort("source_id")
+    for bands in list(gaiadb.SEESTAR_BANDS.values()) + [tuple(gaiadb.SEESTAR_LP_BANDS.values())]:
+        for name in bands:
+            for column in (name, name + "_err"):
+                assert got[column].dtype == np.float32
+                assert str(got[column].unit) == "mag"
+                assert not np.ma.getmaskarray(got[column]).any()
+                assert np.array_equal(np.asarray(got[column]), np.asarray(reference[column]))
+    for column in ("method", "xp_flag"):
+        assert got[column].dtype == np.uint8
+        assert np.array_equal(np.asarray(got[column]), np.asarray(reference[column]))
+    assert set(np.asarray(got["xp_flag"]).tolist()) == {0, 1}
+
+
+def test_a_part_written_under_the_v2_schema_still_reads(tmp_path, catalogue):
+    """A schema bump must not strand the datasets already on disk.
+
+    ``v2`` parts carry the S50 bands and nothing for the Pro models. They are made here
+    by writing the dataset and then stripping the newer columns out of one part file
+    with pyarrow, which is exactly what a ``v2`` file looks like to the reader. The Pro
+    columns must come back masked, everything else untouched, and a cone that spans an
+    old part and a new one must still concatenate.
+    """
+    import pyarrow.parquet as pq
+
+    gaiadb.write_dataset(catalogue, tmp_path)
+    newer = [c for c in gaiadb.COLUMNS
+             if "s30pro" in c or "s50pro" in c or "_lp_" in c or c in ("method", "xp_flag")]
+    paths = sorted(tmp_path.glob(f"hpx{gaiadb.HPX_LEVEL}=*/part.parquet"))
+    assert len(paths) >= 2, "the fixture must span more than one part for this to mean anything"
+    old = paths[0]
+    stripped = pq.read_table(old).drop_columns(newer)
+    pq.write_table(stripped, old)
+    assert "r_s30pro_mag" not in pq.read_schema(old).names
+
+    got = gaiadb.cone(FIELD, 3.0, directory=tmp_path)
+    assert list(got.colnames) == list(gaiadb.COLUMNS)
+    assert len(got) == len(catalogue)
+    old_pixel = int(old.parent.name.split("=")[1])
+    from_old = gaiadb.hpx_of(got["source_id"]) == old_pixel
+    assert from_old.any() and (~from_old).any()
+    for column in newer:
+        assert np.ma.getmaskarray(got[column])[from_old].all()
+        assert not np.ma.getmaskarray(got[column])[~from_old].any()
+    assert not np.ma.getmaskarray(got["r_s50_mag"]).any()
+    assert not np.ma.getmaskarray(got["v_jkc_mag"]).any()
 
 
 def test_parts_can_be_written_one_at_a_time_and_indexed_later(tmp_path, catalogue):

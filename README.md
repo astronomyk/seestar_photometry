@@ -66,11 +66,12 @@ motions, which the TAP query never fetches, so `Project(epoch=2026.4)` can move 
 off Gaia's J2016.0 — a 100 mas/yr star has moved an arcsecond by now, half the match
 tolerance.
 
-Beyond Gaia's own columns it carries **synthetic magnitudes in the Seestar's own R/G/B
-bands** (`r_s50_mag`, `g_s50_mag`, `b_s50_mag`), integrated from Gaia XP spectra through
-the unit's fitted passbands, for the 34.2M sources brighter than G = 15. Calibrating a
-Bayer plane against its own band removes the zero point's colour term rather than fitting
-it. Nothing in the calibration path reads them yet — see
+Beyond Gaia's own columns it carries **synthetic magnitudes in the Seestars' own R/G/B
+bands** for all three models (`r_s50_mag`, `g_s30pro_mag`, `b_s50pro_mag`, … with `_err`),
+integrated from Gaia's continuous XP spectra through the passbands of the Seestar
+photometric-system paper, for every one of its 148.7M sources (since `v3`; `v2` had the
+S50 only, to G = 15). Calibrating a Bayer plane against its own band removes the zero
+point's colour term rather than fitting it. Nothing in the calibration path reads them yet — see
 [`docs/background-info/s50-photometric-system.md`](docs/background-info/s50-photometric-system.md)
 for where the S50's bands sit against JKC and SDSS, and what they do to a real stack.
 

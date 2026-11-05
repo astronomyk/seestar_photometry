@@ -181,12 +181,7 @@ def _existing_rows(directory, incoming):
     if not paths:
         return None
 
-    import pyarrow as pa
-    import pyarrow.parquet as pq
-
-    arrow = pa.concat_tables([pq.read_table(p, columns=list(gaiadb.COLUMNS))
-                              for p in paths])
-    return gaiadb._to_table(arrow)
+    return gaiadb._to_table(gaiadb._read_parts(paths))
 
 
 if __name__ == "__main__":

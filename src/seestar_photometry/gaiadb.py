@@ -27,11 +27,14 @@ fall below G, and buys a faint limit that means something in the science band.
 Columns are the ones the package reads today plus the ones it is about to want, and no
 more -- every extra float32 is half a gigabyte over the full sky. See ``COLUMNS``.
 
-Six of them, ``r_s50_mag`` through ``b_s50_mag_err``, are not Gaia's: they are synthetic
-magnitudes in the Seestar's *own* R/G/B system, integrated from Gaia XP spectra through
-the fitted S50 passbands by ``tools/build_gaia_s50.py``. They exist only for the bright
-quarter of the catalogue, because ESA publishes sampled XP spectra down to G = 15.0 and
-no further, and are masked elsewhere.
+Twenty-four of them, ``r_s50_mag`` through ``g_lp_s50pro_mag_err``, are not Gaia's: they are
+synthetic magnitudes in the three Seestar models' *own* R/G/B systems (S50, S30 Pro,
+S50 Pro; AB), integrated from Gaia DR3 *continuous* XP spectra through the passbands of
+the Seestar photometric-system paper. Since ``v3`` they are populated for **every** row:
+each source with synthetic V has an XP spectrum, so there is no bright-only subset any
+more. ``method`` and ``xp_flag`` say how each row's values were made and whether the
+calibrated spectrum had a defect inside a band. A ``v2`` dataset (S50 only, G < 15)
+still reads: its parts simply lack the newer columns, which come back masked.
 
 Layout
 ------
@@ -82,8 +85,10 @@ import numpy as np
 #: changes every value here -- a bare version number would let two releases collide.
 DATA_RELEASE = "dr3"
 
-#: Bumped when the schema or the row selection changes, not when Gaia does.
-DATA_VERSION = "v2"
+#: Bumped when the schema or the row selection changes, not when Gaia does. ``v3`` added
+#: the S30 Pro and S50 Pro bands, ``method`` and ``xp_flag``, and filled the Seestar
+#: columns for every row from the continuous XP spectra; the row selection is unchanged.
+DATA_VERSION = "v3"
 
 #: Directory (and remote path component) the dataset lives under.
 DATASET = f"gaia-seestar-{DATA_RELEASE}-{DATA_VERSION}"
@@ -138,14 +143,28 @@ MANIFEST = "MANIFEST.json"
 #: else depends on, and as a boolean it compresses to nothing, so it is carried even
 #: though nothing reads it yet.
 #:
-#: The six ``*_s50_mag`` columns are the Seestar's *own* photometric system, synthesised
-#: from Gaia XP spectra through the fitted S50 passbands (``tools/build_gaia_s50.py``).
-#: Calibrating a Bayer plane against its own band removes the zero point's colour term
-#: rather than fitting it: measured on 57 fifteen-minute stacks, R -0.132 -> -0.002 and
-#: B +0.548 -> ~0 mag/mag. They are populated only where Gaia published a *sampled* XP
-#: spectrum, which is a hard G < 15.0 cut and 23.0% of the rows here; everywhere else
-#: they are masked, and ``v_jkc_mag`` remains the reference. Named per unit model, since
-#: the S30, S30 Pro and S50 Pro use different sensors and will need their own.
+#: The eighteen ``*_s50_mag`` / ``*_s30pro_mag`` / ``*_s50pro_mag`` columns (and their
+#: ``_err``) are the three Seestar models' *own* photometric systems, synthesised from
+#: Gaia DR3 continuous XP spectra through the passbands of the Seestar photometric-system
+#: paper (``tools/build_gaia_v3.py`` imports that paper's catalogue tree). Calibrating a
+#: Bayer plane against its own band removes the zero point's colour term rather than
+#: fitting it: measured on 57 fifteen-minute stacks, R -0.132 -> -0.002 and B +0.548 ->
+#: ~0 mag/mag. Since ``v3`` they are populated for every row (``v2`` had the S50 only,
+#: and only to G < 15.0, so a ``v2`` part reads with the rest masked). ``method`` is how
+#: a row's values were made (1 = synthetic from the continuous XP spectrum; 2 was
+#: reserved for a polynomial fallback that the full build never needed) and ``xp_flag``
+#: is a bit field on the calibrated spectrum: bit 0 = a negative flux sample inside a
+#: band's support (set on ~18% of rows, mostly faint; the magnitudes are still finite),
+#: bit 1 = a non-finite input, bit 2 = a negative flux sample inside an LP-G band's
+#: support. All are 0/absent-safe: a masked value means "unknown".
+#:
+#: The six ``g_lp_*`` columns are the green plane through the LP filter, one per model
+#: (see :data:`SEESTAR_LP_BANDS`). The S30 Pro and S50 Pro bands use one fitted IR-cut
+#: edge per plane (paper 06, decision 0004); the S50 bands one edge for all planes
+#: (decision 0003). Errors of every non-S50 column are the diagonal-only XP propagation
+#: scaled per star to the S50 band of the same plane (within 1 % of the full-covariance
+#: error for broadband, +3 % for LP-G); like the S50 errors they ignore the correlation
+#: between wavelength samples and are lower bounds.
 COLUMNS = (
     "source_id", "ra", "dec",
     "phot_g_mean_mag", "bp_rp", "phot_variable_flag",
@@ -153,11 +172,42 @@ COLUMNS = (
     "r_s50_mag", "r_s50_mag_err",
     "g_s50_mag", "g_s50_mag_err",
     "b_s50_mag", "b_s50_mag_err",
+    "r_s30pro_mag", "r_s30pro_mag_err",
+    "g_s30pro_mag", "g_s30pro_mag_err",
+    "b_s30pro_mag", "b_s30pro_mag_err",
+    "r_s50pro_mag", "r_s50pro_mag_err",
+    "g_s50pro_mag", "g_s50pro_mag_err",
+    "b_s50pro_mag", "b_s50pro_mag_err",
+    "g_lp_s50_mag", "g_lp_s50_mag_err",
+    "g_lp_s30pro_mag", "g_lp_s30pro_mag_err",
+    "g_lp_s50pro_mag", "g_lp_s50pro_mag_err",
+    "method", "xp_flag",
     "pmra", "pmdec",
     "c_star", "ruwe", "teff_gspphot",
     "ipd_frac_multi_peak", "non_single_star",
     "duplicated_source", "in_galaxy_candidates", "has_epoch_photometry",
 )
+
+#: The Seestar own-band columns, per model, in :data:`BANDS` order ``R, G, B``. The
+#: suffix is what a consumer appends to pick the magnitude (``""``) or its error
+#: (``"_err"``); e.g. ``SEESTAR_BANDS["S30 Pro"][1] + "_err"`` is ``g_s30pro_mag_err``.
+SEESTAR_BANDS = {
+    "S50": ("r_s50_mag", "g_s50_mag", "b_s50_mag"),
+    "S30 Pro": ("r_s30pro_mag", "g_s30pro_mag", "b_s30pro_mag"),
+    "S50 Pro": ("r_s50pro_mag", "g_s50pro_mag", "b_s50pro_mag"),
+}
+
+#: The green plane with the Seestar LP (duo-band [O III] + H-alpha) filter in the light
+#: path instead of the UV/IR cut, per model (AB). These passbands are the digitised
+#: sensor curve times the Siril SPCC "ZWO Seestar LP" curve -- *not* fitted to sky data,
+#: and one LP filter for every model is an assumption. The LP-G minus broadband-G
+#: difference is model- and colour-dependent (S50 Pro - S50: +0.02 to +0.16 mag from
+#: blue to red stars), which is why there is one column per model rather than one term.
+SEESTAR_LP_BANDS = {
+    "S50": "g_lp_s50_mag",
+    "S30 Pro": "g_lp_s30pro_mag",
+    "S50 Pro": "g_lp_s50pro_mag",
+}
 
 #: Storage dtype per column. ``"str"`` is dictionary-encoded on disk.
 DTYPES = {
@@ -177,6 +227,26 @@ DTYPES = {
     "g_s50_mag_err": "float32",
     "b_s50_mag": "float32",
     "b_s50_mag_err": "float32",
+    "r_s30pro_mag": "float32",
+    "r_s30pro_mag_err": "float32",
+    "g_s30pro_mag": "float32",
+    "g_s30pro_mag_err": "float32",
+    "b_s30pro_mag": "float32",
+    "b_s30pro_mag_err": "float32",
+    "r_s50pro_mag": "float32",
+    "r_s50pro_mag_err": "float32",
+    "g_s50pro_mag": "float32",
+    "g_s50pro_mag_err": "float32",
+    "b_s50pro_mag": "float32",
+    "b_s50pro_mag_err": "float32",
+    "g_lp_s50_mag": "float32",
+    "g_lp_s50_mag_err": "float32",
+    "g_lp_s30pro_mag": "float32",
+    "g_lp_s30pro_mag_err": "float32",
+    "g_lp_s50pro_mag": "float32",
+    "g_lp_s50pro_mag_err": "float32",
+    "method": "uint8",
+    "xp_flag": "uint8",
     "pmra": "float32",
     "pmdec": "float32",
     "c_star": "float32",
@@ -198,8 +268,21 @@ UNITS = {
     "r_s50_mag": "mag", "r_s50_mag_err": "mag",
     "g_s50_mag": "mag", "g_s50_mag_err": "mag",
     "b_s50_mag": "mag", "b_s50_mag_err": "mag",
+    "r_s30pro_mag": "mag", "r_s30pro_mag_err": "mag",
+    "g_s30pro_mag": "mag", "g_s30pro_mag_err": "mag",
+    "b_s30pro_mag": "mag", "b_s30pro_mag_err": "mag",
+    "r_s50pro_mag": "mag", "r_s50pro_mag_err": "mag",
+    "g_s50pro_mag": "mag", "g_s50pro_mag_err": "mag",
+    "b_s50pro_mag": "mag", "b_s50pro_mag_err": "mag",
+    "g_lp_s50_mag": "mag", "g_lp_s50_mag_err": "mag",
+    "g_lp_s30pro_mag": "mag", "g_lp_s30pro_mag_err": "mag",
+    "g_lp_s50pro_mag": "mag", "g_lp_s50pro_mag_err": "mag",
     "teff_gspphot": "K",
 }
+
+#: Arrow type per storage dtype, for building the all-null column a part does not carry.
+_ARROW_TYPES = {"str": "string", "bool": "bool_", "int64": "int64", "uint8": "uint8",
+                "float32": "float32", "float64": "float64"}
 
 #: Columns that are never null in the source data, so never masked on the way out.
 _ALWAYS_PRESENT = ("source_id", "ra", "dec")
@@ -375,6 +458,49 @@ def _to_table(arrow):
     return out
 
 
+def _complete(arrow):
+    """One part's Arrow table brought up to the full schema, columns in ``COLUMNS`` order.
+
+    A column the file does not carry is appended entirely null, so it reads back masked
+    -- the same thing :func:`_to_arrow` writes for a column a build never had. This is
+    what lets a dataset written under an older schema keep working after a bump: a
+    ``v2`` part has the S50 bands and nothing for the Pro models, and the consumer sees
+    the Pro columns masked rather than a ``KeyError`` from the Parquet reader.
+
+    Dictionary-encoded strings are cast back to plain strings here too, so parts that
+    differ only in encoding concatenate.
+    """
+    import pyarrow as pa
+
+    n = arrow.num_rows
+    arrays = []
+    for name in COLUMNS:
+        if name in arrow.column_names:
+            column = arrow.column(name)
+            if pa.types.is_dictionary(column.type):
+                column = column.cast(pa.string())
+        else:
+            column = pa.nulls(n, type=getattr(pa, _ARROW_TYPES[DTYPES[name]])())
+        arrays.append(column)
+    return pa.Table.from_arrays(arrays, names=list(COLUMNS))
+
+
+def _read_parts(paths):
+    """Several part files as one Arrow table in the full schema.
+
+    Reads only the columns each file has, then pads: see :func:`_complete`.
+    """
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    tables = []
+    for path in paths:
+        have = set(pq.read_schema(path).names)
+        arrow = pq.read_table(path, columns=[c for c in COLUMNS if c in have])
+        tables.append(_complete(arrow))
+    return pa.concat_tables(tables)
+
+
 def read_part(path):
     """One part file as an astropy Table, nulls preserved as a mask.
 
@@ -424,9 +550,6 @@ def cone(center, radius_deg, directory=None, vmag_limit=None, gmag_limit=None,
     epoch : float, optional
         Decimal year to propagate positions to. See :func:`propagate_epoch`.
     """
-    import pyarrow as pa
-    import pyarrow.parquet as pq
-
     directory = Path(directory) if directory is not None else dataset_dir()
     pixels = parts_in_cone(center, radius_deg)
     paths = [p for p in (part_path(i, directory) for i in pixels) if p.exists()]
@@ -439,8 +562,7 @@ def cone(center, radius_deg, directory=None, vmag_limit=None, gmag_limit=None,
             "SEESTAR_GAIA_DATA at a directory that has them."
         )
 
-    arrow = pa.concat_tables([pq.read_table(p, columns=list(COLUMNS)) for p in paths])
-    table = _to_table(arrow)
+    table = _to_table(_read_parts(paths))
 
     keep = separation_deg(center[0], center[1], table["ra"], table["dec"]) <= radius_deg
     # Filled with +inf, so a source missing the magnitude fails the cut rather than

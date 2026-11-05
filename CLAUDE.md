@@ -33,10 +33,12 @@ docs with `-W`. There is no linter or formatter configured — match the surroun
   science band** (≈ Johnson V through the Seestar's IRCUT filter). Only green is
   calibrated onto reference V; R and B stay instrumental, which is all the colour
   diagnostics need. The offline catalogue *also* carries synthetic magnitudes in the
-  instrument's own bands (`r_s50_mag` / `g_s50_mag` / `b_s50_mag`), which would let all
-  three planes be calibrated and remove the colour term rather than fit it — but
-  **nothing reads them yet**, and `v_jkc_mag` is still the reference everywhere. They
-  reach only G < 15, so any consumer has to keep the V path as the fallback.
+  instrument's own bands (`gaiadb.SEESTAR_BANDS`: `r_s50_mag` / `g_s50_mag` /
+  `b_s50_mag` and the S30 Pro / S50 Pro equivalents), which would let all three planes be
+  calibrated and remove the colour term rather than fit it — but **nothing reads them
+  yet**, and `v_jkc_mag` is still the reference everywhere. A `v3` dataset has them for
+  every row; a `v2` one only for the S50 to G < 15, with the rest masked, so any consumer
+  has to test the mask and keep the V path as the fallback.
 
 - **Image shape comes from the data, never the header.** `frame.shape` is the accessor.
   The CrowdSky multi-extension layout has an *empty* primary HDU with no `NAXIS1`/`NAXIS2`,

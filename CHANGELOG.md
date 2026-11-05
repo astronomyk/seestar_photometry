@@ -4,6 +4,26 @@
 
 ### Added
 
+- **Offline catalogue schema `v3`: all nine Seestar bands, plus LP-G, for every row.**
+  `gaiadb.DATA_VERSION` is now `v3`; the schema gains `r/g/b_s30pro_mag`,
+  `r/g/b_s50pro_mag`, `g_lp_s50_mag`, `g_lp_s30pro_mag`, `g_lp_s50pro_mag` (each with
+  `_err`), `method` and `xp_flag`, and the S50 columns are populated to the catalogue's
+  own V < 17.5 limit rather than G < 15. The values are the synthetic magnitudes of the
+  paper *The Seestar photometric system*, integrated from Gaia DR3 continuous XP spectra
+  through its adopted passbands: one IR-cut edge for all S50 planes (686.3 nm; the
+  paper's decision 0003, replacing the 693 nm + B-tail passbands of 0.4.0) and one edge
+  per plane for the S30 Pro and S50 Pro (decision 0004, replacing
+  `tools/unit_passbands.ecsv`). The LP-G columns are the green plane with the LP
+  (duo-band) filter in place of the UV/IR cut, one per model because the LP-to-broadband
+  difference is model- and colour-dependent; their passbands are not fitted to sky data.
+  `tools/build_gaia_v3.py` folds that paper's catalogue tree into a `gaiadb` dataset
+  (`tools/HOSTING.md`). `gaiadb.SEESTAR_BANDS` maps a model name to its three columns,
+  `gaiadb.SEESTAR_LP_BANDS` to its LP-G column. **`v2` datasets still
+  read**: `gaiadb.cone` now pads columns a part does not carry with nulls, so an older
+  part comes back with the new columns masked instead of raising. The default cache
+  directory changes with the version, so `Project(catalogue_backend="auto")` falls back
+  to TAP until the `v3` parts are fetched (or `SEESTAR_GAIA_DATA` is pointed at a copy).
+
 - **Passbands for the S30 Pro and S50 Pro**, fitted by the same method as the S50's:
   sensor QE digitised from the manufacturer's plot, times a UV/IR-cut model whose red
   edge is fitted from each unit's own 20 Cep frames by zeroing the zero-point colour
@@ -21,6 +41,11 @@
   S50 as a control the new parameter comes out at x1.016 -- inert where the old model
   already worked. The S50's published passbands are unchanged and still authoritative,
   because the catalogue's 34.2M `*_s50_mag` values were integrated through them.
+
+  *Superseded for the `v3` catalogue* by the passbands of the paper *The Seestar
+  photometric system* (see the `v3` entry above). The shoulder model was an exactly
+  determined fit, so it could not fail, and its large shoulders were an artefact of that.
+  `unit_passbands.ecsv` stays for reproducibility.
 
 ### Fixed
 

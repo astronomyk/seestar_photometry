@@ -256,10 +256,17 @@ non-masked `v_jkc_mag` always means a usable calibrator.
 ### Synthetic magnitudes in the Seestar's own bands
 
 Gaia publishes the XP spectra its synthetic photometry is computed *from*, so the same trick
-works for any passband — including the Seestar's. `tools/build_gaia_s50.py` integrates every
-available XP spectrum through the S50's fitted R/G/B response and writes `r_s50_mag`,
-`g_s50_mag`, `b_s50_mag` (+ `_err`, AB) into the offline catalogue; the passband model
-itself was fitted from our own frames in `photometry-adventures-2`.
+works for any passband — including the Seestar's. The offline catalogue carries `r_s50_mag`,
+`g_s50_mag`, `b_s50_mag` and the same three for the S30 Pro (`*_s30pro_mag`) and S50 Pro
+(`*_s50pro_mag`), each with an `_err` (all AB; `gaiadb.SEESTAR_BANDS` maps a model name to
+its three columns). Since dataset `v3` they come from the paper *The Seestar photometric
+system*: Gaia DR3 *continuous* XP spectra calibrated with GaiaXPy on a 1 nm grid and
+integrated through that paper's passbands, for every row of the catalogue
+(`tools/build_gaia_v3.py` imports its tree). `method` records how a row was made (1 =
+synthetic) and `xp_flag` whether the calibrated spectrum had a negative sample inside a
+band (bit 0; ~18% of rows, mostly faint, magnitudes still finite) or a non-finite input
+(bit 1). The earlier `v2` columns were S50-only, integrated by `tools/build_gaia_s50.py`
+through a passband model fitted from our own frames in `photometry-adventures-2`.
 
 The point is what it does to the colour term. Calibrating a Bayer plane against V and
 absorbing the mismatch in `k` works, but the mismatch is largest exactly where the plane is
@@ -270,12 +277,14 @@ the colour term stops being fitted because there is nothing left for it to corre
 
 Two limits, both worth knowing before relying on the columns:
 
-- **They stop at G = 15.0.** ESA's bulk `xp_sampled_mean_spectrum` product is the bright
-  subset of the XP population: coverage of this catalogue is 100% below G = 15.0 and 0%
+- **A `v2` dataset stops at G = 15.0.** ESA's bulk `xp_sampled_mean_spectrum` product is
+  the bright subset of the XP population: coverage there is 100% below G = 15.0 and 0%
   above, or 23.0% of rows overall (37% at high latitude, 17% in the Galactic plane, where the
-  same cut takes a smaller share). Everything fainter keeps `v_jkc_mag` and a fitted colour
-  term. Reaching the catalogue's own V < 17.5 limit would mean the *continuous* XP product —
-  3.6 TB against 114 GB, and a GaiaXPy sampling pass per source.
+  same cut takes a smaller share), and the Pro columns do not exist at all. `v3` closes
+  this by going to the *continuous* XP product (3.6 TB, one pass on a 1 GbE host), so every
+  row has all nine broadband bands, plus the three LP-filter G bands (`g_lp_*_mag`).
+  Consumers must still test the mask: the fallback for a masked
+  value is `v_jkc_mag` and a fitted colour term.
 - **The quoted error ignores the XP samples' correlations**, so it is a mild underestimate.
   Good enough for weighting a calibrator, not for a formal uncertainty.
 
